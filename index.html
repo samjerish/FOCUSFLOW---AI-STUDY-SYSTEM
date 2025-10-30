@@ -1,0 +1,1442 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>FocusFlow - AI Study Planner</title>
+    <!-- B&W Theme: White icon -->
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ffffff' stroke-width='2'><path d='M22 11.08V12a10 10 0 1 1-5.93-9.14'></path><polyline points='22 4 12 14.01 9 11.01'></polyline></svg>">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- face-api.js for in-browser face detection -->
+    <script src="https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js"></script>
+    <!-- Chart.js for graphs -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        :root { color-scheme: dark; }
+        html.dark { color-scheme: dark; }
+        /* B&W Theme: Black background */
+        body { 
+            font-family: 'Inter', sans-serif; 
+            background-color: #000000; 
+            color: #e5e7eb; /* Light gray text */
+        }
+        .page { display: none; }
+        .page.active { display: block; }
+        #webcam-container { position: relative; }
+        #webcam-overlay { position: absolute; top: 0; left: 0; }
+        .focus-indicator { transition: background-color 0.3s ease; }
+        @keyframes shake {
+            10%, 90% { transform: translate3d(-1px, 0, 0); } 20%, 80% { transform: translate3d(2px, 0, 0); }
+            30%, 50%, 70% { transform: translate3d(-4px, 0, 0); } 40%, 60% { transform: translate3d(4px, 0, 0); }
+        }
+        .shake { animation: shake 0.82s cubic-bezier(.36,.07,.19,.97) both; }
+        button, .button { transition: all 0.2s ease-in-out; }
+        button:active, .button:active { transform: scale(0.98); }
+        
+        /* Glassmorphism Card Style */
+        .main-card {
+            background-color: rgba(55, 65, 81, 0.7); /* Lighter gray glass */
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.2), 0 4px 6px -2px rgba(0, 0, 0, 0.1);
+        }
+
+        .topic-actions { position: relative; }
+        .topic-actions-menu {
+            display: none; position: absolute; right: 0; top: 100%; margin-top: 0.25rem;
+            background-color: rgba(31, 41, 55, 0.7); /* Darker glass */
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 0.5rem;
+            padding: 0.5rem; z-index: 10; width: 170px; box-shadow: 0 4px 6px rgba(0,0,0,0.3);
+            transform-origin: top right;
+            animation: scale-in 0.1s ease-out;
+        }
+        @keyframes scale-in { from { opacity: 0; transform: scale(0.95); } to { opacity: 1; transform: scale(1); } }
+        .topic-actions.open .topic-actions-menu { display: block; }
+        .topic-actions-menu button {
+            display: flex; align-items: center; gap: 0.75rem; width: 100%; padding: 0.5rem; border-radius: 0.25rem;
+            text-align: left; font-size: 0.875rem; color: #d1d5db; background: none; border: none; cursor: pointer;
+        }
+        .topic-actions-menu button:hover { background-color: rgba(75, 85, 99, 0.5); }
+        .topic-actions-menu button.remove-btn { color: #fca5a5; }
+        .topic-actions-menu button.remove-btn:hover { background-color: #991b1b; color: #fecaca; }
+        
+        /* Modal Backdrop */
+        .modal-container {
+            display: none; position: fixed; inset: 0;
+            background-color: rgba(0, 0, 0, 0.6); 
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+            z-index: 50; justify-content: center; align-items: center;
+            animation: fade-in 0.2s ease-out;
+        }
+        @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+        .modal-container.active { display: flex; }
+        .modal-content {
+             animation: scale-up 0.25s ease-out;
+             transform-origin: center;
+             /* Use .main-card class for modal content styling */
+        }
+        @keyframes scale-up { from { opacity: 0; transform: scale(0.95); } to { opacity: 1; transform: scale(1); } }
+
+        /* Starry Background */
+        #starry-background {
+            position: fixed;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            background: black;
+            overflow: hidden;
+            z-index: -10;
+        }
+        .star {
+            position: absolute;
+            background-color: white;
+            border-radius: 50%;
+            animation: twinkle 5s linear infinite;
+        }
+        @keyframes twinkle {
+            0%, 100% { opacity: 0.5; }
+            50% { opacity: 1; }
+        }
+
+        /* Global Motivation Container */
+        #motivation-container {
+            position: fixed;
+            bottom: 1rem;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 90%;
+            max-width: 800px;
+            /* Black Glass Box - REMOVED */
+            
+            padding: 0.75rem 1.5rem;
+            border-radius: 0.75rem;
+            text-align: center;
+            z-index: 40;
+            pointer-events: none;
+            opacity: 0;
+            /* Slower fade */
+            transition: opacity 1.5s ease-in-out;
+        }
+        #motivation-container.visible {
+            opacity: 1;
+        }
+        #motivation-quote {
+            /* Smaller size, serif font */
+            font-size: 1rem; /* text-base */
+            font-family: Georgia, 'Times New Roman', Times, serif;
+            font-style: italic;
+            color: #d1d5db; /* Light gray text */
+            text-shadow: 0 1px 3px rgba(0,0,0,0.5);
+        }
+
+        /* Global Instructions Icon */
+        #instructions-icon {
+            position: fixed;
+            top: 1.5rem;
+            right: 1.5rem;
+            z-index: 50;
+            cursor: pointer;
+            padding: 0.5rem;
+            border-radius: 9999px;
+            color: #9ca3af; /* Gray icon */
+            background-color: rgba(31, 41, 55, 0.5); /* Glassy */
+            backdrop-filter: blur(4px);
+            -webkit-backdrop-filter: blur(4px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+        #instructions-icon:hover {
+            color: #ffffff;
+            background-color: rgba(55, 65, 81, 0.7);
+        }
+    </style>
+</head>
+<body class="bg-black text-slate-200 antialiased">
+
+    <!-- Starry Background Container -->
+    <div id="starry-background"></div>
+
+    <!-- Distraction overlay color remains red for warning -->
+    <div id="distraction-overlay" class="fixed inset-0 bg-red-500 opacity-0 pointer-events-none transition-opacity duration-300 z-[100]"></div>
+
+    <!-- Global Instructions Icon -->
+    <button id="instructions-icon" title="Show Instructions">
+        <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="10"></circle>
+            <line x1="12" y1="16" x2="12" y2="12"></line>
+            <line x1="12" y1="8" x2="12.01" y2="8"></line>
+        </svg>
+    </button>
+
+    <!-- Global Instructions Modal -->
+    <div id="instructions-modal" class="modal-container">
+        <div class="modal-content main-card p-8 rounded-2xl w-full max-w-2xl mx-4">
+            <h2 class="text-2xl font-bold mb-4 text-white">How to use FocusFlow</h2>
+            <div class="space-y-4 text-gray-300">
+                <p><strong>1. Login/Register:</strong> Create a unique username and password. Your study plans will be saved to this profile.</p>
+                <p><strong>2. Create Your Plan:</strong>
+                    <br> - **AI Planner:** Paste your syllabus and a total study time (in hours). The AI will automatically create a balanced plan for you.
+                    <br> - **Manage Plan:** Manually add your own Subjects (e.g., "Math") and then add Topics to them (e.g., "Chapter 1: Algebra").
+                </p>
+                <p><strong>3. Start Studying:</strong> Click the "Study" button on any topic. This will start the focus-tracking session.</p>
+                <p><strong>4. Focus Tracking:</strong>
+                    <br> - The app will use your webcam to see if you are focused. All processing is 100% private and done on your computer.
+                    <br> - If you look away, a **red overlay** will appear.
+                    <br> - If you switch tabs, a **continuous beep** will play until you return.
+                </p>
+                <p><strong>5. Review Progress:</strong> After each session, you'll see a summary with a "Focus Score." The "Report" page shows your long-term progress for all subjects.</p>
+            </div>
+            <div class="mt-6">
+                <button type="button" id="modal-close-instructions-btn" class="w-full bg-white text-black font-semibold py-3 px-4 rounded-lg hover:bg-gray-200">Got it!</button>
+            </div>
+        </div>
+    </div>
+
+
+    <!-- App Container -->
+    <div id="app-container" class="min-h-screen flex flex-col items-center justify-center p-4 md:p-6 pb-16">
+
+        <!-- Page: Login/Register (NEW DEFAULT PAGE) -->
+        <div id="auth-page" class="page active w-full max-w-md mx-auto">
+            <div class="main-card p-8 rounded-2xl text-center">
+                <h1 class="text-4xl font-extrabold text-white mb-2">FocusFlow</h1>
+                <p class="text-slate-400 mb-8">Your AI-powered study partner.</p>
+
+                <!-- Auth Form Container -->
+                <div id="auth-form-container">
+                    <!-- Login Form (Default) -->
+                    <form id="login-form">
+                        <h2 class="text-xl font-semibold mb-4 text-slate-300">Login</h2>
+                        <input type="text" id="login-username" placeholder="Username" class="w-full px-4 py-3 border border-gray-700 bg-gray-800 text-slate-200 rounded-lg mb-4 focus:outline-none focus:ring-2 focus:ring-white placeholder-gray-500" required>
+                        <input type="password" id="login-password" placeholder="Password" class="w-full px-4 py-3 border border-gray-700 bg-gray-800 text-slate-200 rounded-lg mb-4 focus:outline-none focus:ring-2 focus:ring-white placeholder-gray-500" required>
+                        <button type="submit" class="w-full bg-white text-black font-semibold py-3 px-4 rounded-lg hover:bg-gray-200 transform hover:-translate-y-0.5 shadow-lg shadow-gray-700/50 mb-3">Login</button>
+                        <p id="auth-error" class="text-red-400 text-sm mb-3 hidden"></p>
+                        <p class="text-sm text-slate-400">Don't have an account? <button type="button" id="show-register" class="text-white hover:underline font-medium">Register here</button></p>
+                    </form>
+
+                    <!-- Register Form (Hidden by default) -->
+                    <form id="register-form" class="hidden">
+                        <h2 class="text-xl font-semibold mb-4 text-slate-300">Register</h2>
+                        <input type="text" id="register-username" placeholder="Choose a Username" class="w-full px-4 py-3 border border-gray-700 bg-gray-800 text-slate-200 rounded-lg mb-4 focus:outline-none focus:ring-2 focus:ring-white placeholder-gray-500" required>
+                        <input type="password" id="register-password" placeholder="Choose a Password" class="w-full px-4 py-3 border border-gray-700 bg-gray-800 text-slate-200 rounded-lg mb-4 focus:outline-none focus:ring-2 focus:ring-white placeholder-gray-500" required>
+                        <button type="submit" class="w-full bg-white text-black font-semibold py-3 px-4 rounded-lg hover:bg-gray-200 transform hover:-translate-y-0.5 shadow-lg shadow-gray-700/50 mb-3">Register</button>
+                        <p id="register-error" class="text-red-400 text-sm mb-3 hidden"></p>
+                        <p class="text-sm text-slate-400">Already have an account? <button type="button" id="show-login" class="text-white hover:underline font-medium">Login here</button></p>
+                    </form>
+                </div>
+            </div>
+        </div>
+
+        <!-- Page: New Plan (now Manage Subjects) -->
+        <div id="new-plan-page" class="page w-full max-w-3xl mx-auto">
+            <div class="main-card p-6 md:p-8 rounded-2xl">
+                <h2 class="text-3xl font-bold mb-1 text-white">Manage Your Study Plan</h2>
+                <p class="text-slate-400 mb-6">Add subjects and then add topics to each subject.</p>
+                <form id="add-subject-form" class="flex flex-col sm:flex-row gap-2 mb-8">
+                    <input type="text" id="subject-name-input" class="flex-grow px-4 py-3 border border-gray-700 bg-gray-800 text-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-white placeholder-gray-500" placeholder="e.g., Quantum Physics" required>
+                    <button type="submit" class="bg-white text-black font-semibold py-3 px-4 rounded-lg hover:bg-gray-200 transform hover:-translate-y-0.5 flex items-center justify-center gap-2">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+                        <span>Add Subject</span>
+                    </button>
+                </form>
+                <div id="subject-management-list" class="space-y-4">
+                    <!-- Subjects for management will be rendered here -->
+                </div>
+                <div class="mt-8 border-t border-gray-700 pt-6">
+                     <button id="finish-planning-btn" class="w-full bg-green-600 text-white font-semibold py-3 px-4 rounded-lg hover:bg-green-500 transform hover:-translate-y-0.5">Done</button>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Modal: Add Topic -->
+        <div id="add-topic-modal" class="modal-container">
+            <div class="modal-content main-card p-8 rounded-2xl w-full max-w-md mx-4">
+                <h2 class="text-2xl font-bold mb-1 text-white">Add Topic to <span id="modal-subject-name" class="text-gray-100"></span></h2>
+                <p class="text-slate-400 mb-6">Define the topic name and your target study duration.</p>
+                <form id="add-topic-form">
+                     <input type="hidden" id="modal-subject-id">
+                     <div class="mb-4">
+                        <label for="modal-topic-name" class="block text-sm font-medium text-slate-300 mb-2">Topic Name</label>
+                        <input type="text" id="modal-topic-name" class="w-full px-4 py-3 border border-gray-700 bg-gray-800 text-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-white placeholder-gray-500" placeholder="e.g., Chapter 1: Derivatives" required>
+                     </div>
+                     <div>
+                        <label for="modal-topic-duration" class="block text-sm font-medium text-slate-300 mb-2">Study Time (minutes)</label>
+                        <input type="number" id="modal-topic-duration" value="45" min="1" class="w-full px-4 py-3 border border-gray-700 bg-gray-800 text-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-white" required>
+                     </div>
+                    <div class="mt-6 flex gap-2">
+                        <button type="button" id="modal-cancel-btn" class="w-full bg-gray-600 text-white font-semibold py-3 px-4 rounded-lg hover:bg-gray-500">Cancel</button>
+                        <button type="submit" class="w-full bg-white text-black font-semibold py-3 px-4 rounded-lg hover:bg-gray-200">Add Topic</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+        <!-- Modal: Confirmation -->
+        <div id="confirm-modal" class="modal-container">
+            <div class="modal-content main-card p-8 rounded-2xl w-full max-w-md mx-4 text-center">
+                <h2 id="confirm-title" class="text-2xl font-bold mb-2 text-white">Are you sure?</h2>
+                <p id="confirm-text" class="text-slate-400 mb-6">This action cannot be undone.</p>
+                <div class="flex gap-2">
+                    <button id="confirm-cancel-btn" class="w-full bg-gray-600 text-white font-semibold py-3 px-4 rounded-lg hover:bg-gray-500">Cancel</button>
+                    <button id="confirm-action-btn" class="w-full bg-red-600 text-white font-semibold py-3 px-4 rounded-lg hover:bg-red-500">Confirm</button>
+                </div>
+            </div>
+        </div>
+
+
+        <!-- Page: Plan View -->
+        <div id="plan-view-page" class="page w-full max-w-4xl mx-auto">
+            <div class="main-card p-6 md:p-8 rounded-2xl">
+                <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-6 gap-4">
+                    <div>
+                        <h2 class="text-3xl font-bold text-white">Your Study Plan</h2>
+                        <p class="text-slate-400 mt-1">Welcome, <span id="welcome-username" class="font-medium text-white">User</span>!</p>
+                    </div>
+                    <div class="flex items-center gap-2 flex-shrink-0">
+                         <button id="report-btn" class="text-sm bg-gray-800 text-gray-300 font-semibold py-2 px-4 rounded-lg hover:bg-gray-700 flex items-center gap-2 border border-gray-700"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.06 12.06a11.12 11.12 0 0 1 11.12-11.12 11.12 11.12 0 0 1 11.12 11.12 11.12 11.12 0 0 1-11.12 11.12 11.12 11.12 0 0 1-11.12-11.12zM12 18V12M12 8h.01"></path></svg>Report</button>
+                         <button id="add-new-plan-btn" class="text-sm bg-gray-800 text-gray-300 font-semibold py-2 px-4 rounded-lg hover:bg-gray-700 flex items-center gap-2 border border-gray-700"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>Manage Plan</button>
+                         <button id="ai-planner-btn" class="text-sm bg-gray-800 text-gray-300 font-semibold py-2 px-4 rounded-lg hover:bg-gray-700 flex items-center gap-2 border border-gray-700"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 8V4H8"></path><path d="M20 12v4h-4"></path><path d="M4 12a8 8 0 1 0 8-8"></path><path d="M4 12a8 8 0 0 0 8 8"></path></svg>AI Planner</button>
+                         <button id="logout-btn" class="p-2 rounded-lg hover:bg-gray-700" title="Logout">
+                           <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-slate-400"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path><polyline points="16 17 21 12 16 7"></polyline><line x1="21" y1="12" x2="9" y2="12"></line></svg>
+                        </button>
+                    </div>
+                </div>
+                <div class="mb-6">
+                    <div class="flex justify-between text-sm font-medium text-slate-400 mb-2">
+                        <span>Overall Progress</span>
+                        <span id="progress-text">0%</span>
+                    </div>
+                    <div class="w-full bg-gray-700 rounded-full h-2.5">
+                        <div id="progress-bar" class="bg-white h-2.5 rounded-full" style="width: 0%; transition: width 0.5s ease-in-out;"></div>
+                    </div>
+                </div>
+                <div id="plan-list" class="space-y-6">
+                    <!-- Study plan subjects will be injected here -->
+                </div>
+                 <div class="mt-8 pt-6 border-t border-gray-700">
+                     <button id="clear-plan-btn" class="w-full sm:w-auto text-sm bg-red-900/50 text-red-300 font-semibold py-2 px-4 rounded-lg hover:bg-red-900/70">Clear Entire Plan</button>
+                 </div>
+            </div>
+        </div>
+
+        <!-- Page: AI Syllabus Planner -->
+        <div id="ai-planner-page" class="page w-full max-w-3xl mx-auto">
+            <div class="main-card p-6 md:p-8 rounded-2xl relative">
+                <h2 class="text-3xl font-bold mb-1 text-white">AI Syllabus Planner</h2>
+                <p class="text-slate-400 mb-6">Paste your syllabus and set a total study duration. The AI will generate a structured plan for you.</p>
+                <form id="ai-planner-form">
+                    <div class="mb-4">
+                        <label for="syllabus-input" class="block text-sm font-medium text-slate-300 mb-2">Paste Syllabus Here</label>
+                        <textarea id="syllabus-input" rows="12" class="w-full px-4 py-3 border border-gray-700 bg-gray-800 text-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-white placeholder-gray-500" placeholder="Unit 1: Introduction to AI&#10;  - History of AI&#10;  - Types of AI&#10;Unit 2: Machine Learning..." required></textarea>
+                    </div>
+                    <div class="mb-6">
+                        <label for="total-hours-input" class="block text-sm font-medium text-slate-300 mb-2">Total Time to Complete (in hours)</label>
+                        <input type="number" id="total-hours-input" min="0.1" step="0.1" class="w-full px-4 py-3 border border-gray-700 bg-gray-800 text-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-white" placeholder="e.g., 3.5" required>
+                    </div>
+                    <div class="flex flex-col sm:flex-row gap-2">
+                         <button type="button" id="ai-planner-back-btn" class="w-full sm:w-auto bg-gray-600 text-white font-semibold py-3 px-4 rounded-lg hover:bg-gray-500">Back to Plan</button>
+                         <button type="submit" class="w-full bg-white text-black font-semibold py-3 px-4 rounded-lg hover:bg-gray-200">Generate Plan</button>
+                    </div>
+                </form>
+                <div id="ai-loading-overlay" class="hidden absolute inset-0 bg-black bg-opacity-90 flex-col items-center justify-center rounded-2xl">
+                    <svg class="animate-spin h-10 w-10 text-white mb-4" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                    </svg>
+                    <p class="text-lg font-semibold text-slate-200">AI is generating your plan...</p>
+                    <p class="text-sm text-slate-400">This may take a moment.</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- Page: Study Session -->
+        <div id="study-session-page" class="page w-full max-w-5xl mx-auto">
+            <div class="main-card p-6 md:p-8 rounded-2xl relative">
+                <!-- Welcome Back Message -->
+                <div id="welcome-back-motivation" class="absolute inset-0 bg-black/80 backdrop-blur-sm z-20 flex items-center justify-center opacity-0 pointer-events-none">
+                    <p class="text-3xl font-bold text-white text-center px-4">Consistent efforts lead to big results.</p>
+                </div>
+                <!-- Continuous Motivation - This is now global -->
+
+                <h2 id="session-topic-title" class="text-3xl font-bold text-center mb-6 text-white">Studying: Topic Title</h2>
+                <div class="flex flex-col lg:flex-row gap-8">
+                    <div class="w-full lg:w-2/3 bg-black rounded-xl overflow-hidden aspect-video mx-auto border border-gray-700 shadow-lg">
+                        <div id="webcam-container" class="w-full h-full flex items-center justify-center">
+                            <video id="webcam-video" autoplay muted playsinline class="w-full h-full object-cover"></video>
+                            <div id="webcam-loading-container" class="absolute inset-0 flex items-center justify-center bg-black bg-opacity-50">
+                                <p id="webcam-loading" class="text-white text-lg">Starting camera...</p>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="w-full lg:w-1/3 flex flex-col justify-between">
+                        <div>
+                            <div class="text-center mb-6"><p class="text-lg text-slate-400">Session Timer</p><p id="session-timer" class="text-6xl font-bold tracking-tighter text-white">00:00:00</p></div>
+                            <div class="text-center p-4 bg-gray-800 rounded-lg"><p class="text-lg text-slate-400 flex items-center justify-center gap-2">Focus Status <span id="focus-indicator" class="focus-indicator w-4 h-4 rounded-full bg-gray-500"></span></p><p id="focus-status-text" class="text-3xl font-bold text-white">Initializing...</p></div>
+                        </div>
+                        <div class="grid grid-cols-2 gap-3 mt-6">
+                            <button id="pause-resume-btn" class="bg-yellow-500 text-black font-semibold py-3 px-4 rounded-lg hover:bg-yellow-400">Pause</button>
+                            <button id="end-session-btn" class="bg-red-600 text-white font-semibold py-3 px-4 rounded-lg hover:bg-red-500">End Session</button>
+                            <button id="back-to-plan-paused-btn" class="hidden col-span-2 bg-gray-600 text-white font-semibold py-3 px-4 rounded-lg hover:bg-gray-500">Back to Plan</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Page: Summary -->
+        <div id="summary-page" class="page w-full max-w-2xl mx-auto">
+             <div class="main-card p-8 rounded-2xl text-center">
+                <h2 id="summary-title" class="text-3xl font-bold mb-2 text-white">Session Complete!</h2>
+                <p class="text-slate-400 mb-8">Here's a breakdown of your focus.</p>
+                <div class="flex flex-col md:flex-row items-center gap-8">
+                    <div class="w-full md:w-1/2 h-48 md:h-auto"><canvas id="summary-chart"></canvas></div>
+                    <div class="w-full md:w-1/2 grid grid-cols-1 gap-4 text-left">
+                        <div class="bg-gray-800 p-4 rounded-lg"><p class="text-sm text-slate-400">Focus Score</p><p id="summary-score" class="text-3xl font-bold text-white">0%</p></div>
+                        <div class="bg-gray-800 p-4 rounded-lg"><p class="text-sm text-slate-400">Total Time</p><p id="summary-total-time" class="text-2xl font-bold text-white">00:00</p></div>
+                        <div class="bg-green-900/40 p-4 rounded-lg border border-green-700/50"><p class="text-sm text-green-300">Productive Time</p><p id="summary-productive-time" class="text-2xl font-bold text-green-200">00:00</p></div>
+                        <div class="bg-red-900/40 p-4 rounded-lg border border-red-700/50"><p class="text-sm text-red-300">Distracted Time</p><p id="summary-distracted-time" class="text-2xl font-bold text-red-200">00:00</p></div>
+                    </div>
+                </div>
+                <button id="back-to-plan-btn" class="mt-8 w-full bg-white text-black font-semibold py-3 px-4 rounded-lg hover:bg-gray-200 transform hover:-translate-y-0.5">Back to Plan</button>
+            </div>
+        </div>
+
+        <!-- Page: Report -->
+        <div id="report-page" class="page w-full max-w-4xl mx-auto">
+            <div class="main-card p-6 md:p-8 rounded-2xl">
+                <div class="flex justify-between items-center mb-8">
+                    <h2 class="text-3xl font-bold text-white">Study Report</h2>
+                    <button id="report-back-to-plan-btn" class="text-sm bg-gray-800 text-gray-300 font-semibold py-2 px-4 rounded-lg hover:bg-gray-700 border border-gray-700">Back to Plan</button>
+                </div>
+                <div id="report-content" class="space-y-8">
+                    <!-- Report details will be injected here -->
+                </div>
+            </div>
+        </div>
+
+        <footer class="w-full text-center py-4 mt-8">
+            <p class="text-sm text-gray-600">© 2025 ASPIRE</p>
+        </footer>
+
+    </div>
+
+    <!-- Global Motivational Quote Container -->
+    <div id="motivation-container">
+        <p id="motivation-quote"></p>
+    </div>
+
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            // --- STATE MANAGEMENT ---
+            let appState = {
+                studyPlan: [],
+                nextSubjectId: 0,
+                nextTopicId: 0,
+                currentUser: null, // Track logged-in user
+                currentSession: null,
+                webcamStream: null,
+            };
+            const defaultAppState = { studyPlan: [], nextSubjectId: 0, nextTopicId: 0 };
+
+            let summaryChart = null;
+            let reportCharts = {};
+            let audioCtx = window.AudioContext || window.webkitAudioContext ? new (window.AudioContext || window.webkitAudioContext)() : null;
+            let confirmCallback = null;
+            let beepInterval = null;
+            const originalTitle = document.title;
+            let motivationalQuoteInterval = null;
+            let currentQuoteIndex = 0;
+
+            const motivationalQuotes = [
+                "The only way to do great work is to love what you do.",
+                "Success is not final, failure is not fatal: it is the courage to continue that counts.",
+                "Believe you can and you're halfway there.",
+                "The secret of getting ahead is getting started.",
+                "Don't watch the clock; do what it does. Keep going.",
+                "The future depends on what you do today.",
+                "Well done is better than well said.",
+                "Push yourself, because no one else is going to do it for you.",
+                "Strive for progress, not perfection.",
+                "The expert in anything was once a beginner.",
+                "Your limitation—it's only your imagination.",
+                "Little by little, a little becomes a lot.",
+                "Dream bigger. Do bigger.",
+                "Focus on your goal. Don’t look in any direction but ahead."
+            ];
+
+            // --- DOM ELEMENTS ---
+            const pages = document.querySelectorAll('.page');
+
+            // Auth Page Elements
+            const authPage = document.getElementById('auth-page');
+            const loginForm = document.getElementById('login-form');
+            const registerForm = document.getElementById('register-form');
+            const showRegisterBtn = document.getElementById('show-register');
+            const showLoginBtn = document.getElementById('show-login');
+            const loginUsernameInput = document.getElementById('login-username');
+            const loginPasswordInput = document.getElementById('login-password');
+            const registerUsernameInput = document.getElementById('register-username');
+            const registerPasswordInput = document.getElementById('register-password');
+            const authErrorMsg = document.getElementById('auth-error');
+            const registerErrorMsg = document.getElementById('register-error');
+            const welcomeUsernameSpan = document.getElementById('welcome-username');
+
+            const logoutBtn = document.getElementById('logout-btn');
+            const addNewPlanBtn = document.getElementById('add-new-plan-btn');
+            const clearPlanBtn = document.getElementById('clear-plan-btn');
+            const reportBtn = document.getElementById('report-btn');
+
+            // New Plan Page
+            const addSubjectForm = document.getElementById('add-subject-form');
+            const subjectNameInput = document.getElementById('subject-name-input');
+            const subjectManagementList = document.getElementById('subject-management-list');
+            const finishPlanningBtn = document.getElementById('finish-planning-btn');
+
+            // AI Planner Page
+            const aiPlannerBtn = document.getElementById('ai-planner-btn');
+            const aiPlannerForm = document.getElementById('ai-planner-form');
+            const syllabusInput = document.getElementById('syllabus-input');
+            const totalHoursInput = document.getElementById('total-hours-input');
+            const aiLoadingOverlay = document.getElementById('ai-loading-overlay');
+            const aiPlannerBackBtn = document.getElementById('ai-planner-back-btn');
+
+            // Modals
+            const addTopicModal = document.getElementById('add-topic-modal');
+            const addTopicForm = document.getElementById('add-topic-form');
+            const modalSubjectName = document.getElementById('modal-subject-name');
+            const modalSubjectIdInput = document.getElementById('modal-subject-id');
+            const modalTopicNameInput = document.getElementById('modal-topic-name');
+            const modalTopicDurationInput = document.getElementById('modal-topic-duration');
+            const modalCancelBtn = document.getElementById('modal-cancel-btn');
+            const confirmModal = document.getElementById('confirm-modal');
+            const confirmTitle = document.getElementById('confirm-title');
+            const confirmText = document.getElementById('confirm-text');
+            const confirmCancelBtn = document.getElementById('confirm-cancel-btn');
+            const confirmActionBtn = document.getElementById('confirm-action-btn');
+
+            // Instructions Modal
+            const instructionsIcon = document.getElementById('instructions-icon');
+            const instructionsModal = document.getElementById('instructions-modal');
+            const closeInstructionsBtn = document.getElementById('modal-close-instructions-btn');
+
+            // Plan View Page
+            const planList = document.getElementById('plan-list');
+            const progressBar = document.getElementById('progress-bar');
+            const progressText = document.getElementById('progress-text');
+
+            // Session & Summary Pages
+            const video = document.getElementById('webcam-video');
+            const webcamLoadingContainer = document.getElementById('webcam-loading-container');
+            const webcamLoading = document.getElementById('webcam-loading');
+            const sessionTopicTitle = document.getElementById('session-topic-title');
+            const sessionTimer = document.getElementById('session-timer');
+            const focusIndicator = document.getElementById('focus-indicator');
+            const focusStatusText = document.getElementById('focus-status-text');
+            const pauseResumeBtn = document.getElementById('pause-resume-btn');
+            const endSessionBtn = document.getElementById('end-session-btn');
+            const backToPlanBtn = document.getElementById('back-to-plan-btn');
+            const backToPlanPausedBtn = document.getElementById('back-to-plan-paused-btn');
+            const welcomeBackMotivation = document.getElementById('welcome-back-motivation');
+            const motivationContainer = document.getElementById('motivation-container');
+            const motivationQuote = document.getElementById('motivation-quote');
+
+            // Report Page
+            const reportContent = document.getElementById('report-content');
+            const reportBackToPlanBtn = document.getElementById('report-back-to-plan-btn');
+            const distractionOverlay = document.getElementById('distraction-overlay');
+
+            // Starry Background
+            const starryBackground = document.getElementById('starry-background');
+
+            // --- DATA HELPERS ---
+            function findTopic(topicId) {
+                if (!appState || !appState.studyPlan) return null;
+                for (const subject of appState.studyPlan) {
+                    const topic = subject.topics.find(t => t.id === topicId);
+                    if (topic) return { subject, topic };
+                }
+                return null;
+            }
+
+            // --- LOCAL STORAGE (User Specific) ---
+            function saveUserData() {
+                if (appState.currentUser) {
+                    const dataToSave = {
+                        studyPlan: appState.studyPlan,
+                        nextSubjectId: appState.nextSubjectId,
+                        nextTopicId: appState.nextTopicId
+                    };
+                    localStorage.setItem('focusflow_data_' + appState.currentUser, JSON.stringify(dataToSave));
+                }
+            }
+
+            function loadUserData(username) {
+                const savedData = localStorage.getItem('focusflow_data_' + username);
+                if (savedData) {
+                    const parsedData = JSON.parse(savedData);
+                    appState.studyPlan = parsedData.studyPlan || [];
+                    appState.nextSubjectId = parsedData.nextSubjectId || 0;
+                    appState.nextTopicId = parsedData.nextTopicId || 0;
+                } else {
+                    // If no data, set to default empty state
+                    appState.studyPlan = defaultAppState.studyPlan;
+                    appState.nextSubjectId = defaultAppState.nextSubjectId;
+                    appState.nextTopicId = defaultAppState.nextTopicId;
+                }
+                appState.currentUser = username;
+            }
+
+            // --- AUTHENTICATION ---
+            function handleLogin(e) {
+                e.preventDefault();
+                const username = loginUsernameInput.value.trim();
+                const password = loginPasswordInput.value;
+                const storedPassword = localStorage.getItem('focusflow_pass_' + username);
+                
+                authErrorMsg.classList.add('hidden');
+
+                if (storedPassword && storedPassword === password) {
+                    loadUserData(username);
+                    welcomeUsernameSpan.textContent = username;
+                    renderStudyPlan();
+                    navigateTo('plan-view-page');
+                    // startMotivationTicker(); // Already running
+                    // instructionsIcon.classList.remove('hidden'); // Already visible
+                } else {
+                    authErrorMsg.textContent = 'Invalid username or password.';
+                    authErrorMsg.classList.remove('hidden');
+                }
+            }
+
+            function handleRegister(e) {
+                e.preventDefault();
+                const username = registerUsernameInput.value.trim();
+                const password = registerPasswordInput.value;
+                
+                registerErrorMsg.classList.add('hidden');
+
+                if (localStorage.getItem('focusflow_pass_' + username)) {
+                    registerErrorMsg.textContent = 'Username already exists.';
+                    registerErrorMsg.classList.remove('hidden');
+                } else if (password.length < 4) {
+                    registerErrorMsg.textContent = 'Password must be at least 4 characters.';
+                    registerErrorMsg.classList.remove('hidden');
+                } else {
+                    // Store credentials (INSECURE for demo)
+                    localStorage.setItem('focusflow_pass_' + username, password);
+                    // Log in the new user
+                    loadUserData(username); // This will set the default empty state
+                    welcomeUsernameSpan.textContent = username;
+                    saveUserData(); // Save the new empty state
+                    renderStudyPlan();
+                    navigateTo('plan-view-page');
+                    // startMotivationTicker(); // Already running
+                    // instructionsIcon.classList.remove('hidden'); // Already visible
+                }
+            }
+
+             function handleLogout() {
+                appState.currentUser = null;
+                appState.studyPlan = [];
+                appState.nextSubjectId = 0;
+                appState.nextTopicId = 0;
+                if (appState.currentSession) {
+                    stopSession('logout'); // Force stop session if active
+                }
+
+                planList.innerHTML = '';
+                progressBar.style.width = '0%';
+                progressText.textContent = '0%';
+                welcomeUsernameSpan.textContent = 'User';
+                
+                loginUsernameInput.value = '';
+                loginPasswordInput.value = '';
+                registerUsernameInput.value = '';
+                registerPasswordInput.value = '';
+                authErrorMsg.classList.add('hidden');
+                registerErrorMsg.classList.add('hidden');
+                
+                // stopMotivationTicker(); // Keep motivation running
+                // instructionsIcon.classList.add('hidden'); // Keep instructions visible
+
+                navigateTo('auth-page');
+             }
+
+
+            // --- NAVIGATION ---
+            function navigateTo(pageId) {
+                pages.forEach(p => p.classList.toggle('active', p.id === pageId));
+            }
+
+            // --- MODAL HANDLING ---
+            function openTopicModal(subjectId, subjectName) {
+                modalSubjectIdInput.value = subjectId;
+                modalSubjectName.textContent = subjectName;
+                addTopicModal.classList.add('active');
+            }
+            function closeTopicModal() {
+                addTopicForm.reset();
+                modalTopicDurationInput.value = "45";
+                addTopicModal.classList.remove('active');
+            }
+            function showConfirmation(title, text, callback) {
+                confirmTitle.textContent = title;
+                confirmText.textContent = text;
+                confirmCallback = callback;
+                confirmModal.classList.add('active');
+            }
+            function closeConfirmation() {
+                confirmCallback = null;
+                confirmModal.classList.remove('active');
+            }
+            function toggleInstructionsModal(show = true) {
+                instructionsModal.classList.toggle('active', show);
+            }
+
+
+            // --- RENDERING ---
+            function renderStudyPlan() {
+                planList.innerHTML = '';
+                if (!appState || !appState.studyPlan || appState.studyPlan.length === 0) {
+                    planList.innerHTML = `<div class="text-center py-10 bg-gray-800/50 rounded-lg border border-dashed border-gray-600"><p class="text-slate-400">No plan created yet.</p><button class="mt-4 text-sm bg-white text-black font-semibold py-2 px-4 rounded-lg hover:bg-gray-200" id="empty-plan-manage-btn">Click here to Manage Plan</button></div>`;
+                } else {
+                    appState.studyPlan.forEach(subject => {
+                        const subjectEl = document.createElement('div');
+                        subjectEl.className = 'subject-card bg-gray-900/70 backdrop-blur-sm border border-gray-700 rounded-xl';
+                        
+                        const completedTopics = subject.topics.filter(t => t.status === 'Completed').length;
+                        const subjectProgress = subject.topics.length > 0 ? (completedTopics / subject.topics.length) * 100 : 0;
+
+                        subjectEl.innerHTML = `
+                            <div class="p-4 border-b border-gray-700">
+                                <h3 class="font-bold text-xl text-white">${subject.name}</h3>
+                                <div class="flex items-center gap-2 mt-2">
+                                    <div class="w-full bg-gray-700 rounded-full h-1.5"><div class="bg-white h-1.5 rounded-full" style="width: ${subjectProgress}%"></div></div>
+                                    <span class="text-xs text-slate-400 font-mono">${Math.round(subjectProgress)}%</span>
+                                </div>
+                            </div>
+                            <div class="p-2 sm:p-4 space-y-2">
+                                ${renderTopicsForSubject(subject)}
+                            </div>
+                        `;
+                        planList.appendChild(subjectEl);
+                    });
+                }
+                updateOverallProgress();
+                saveUserData(); // Save whenever the plan changes
+            }
+
+            function renderTopicsForSubject(subject) {
+                 if(subject.topics.length === 0) {
+                    return `<p class="text-slate-500 text-center text-sm py-3">No topics added to this subject yet.</p>`;
+                }
+                return subject.topics.map(item => {
+                    let statusColor = 'bg-gray-600 text-gray-200';
+                    if (item.status === 'In Progress') statusColor = 'bg-yellow-700/50 text-yellow-300';
+                    if (item.status === 'Completed') statusColor = 'bg-green-700/50 text-green-300';
+
+                    let buttonHtml = '';
+                    if (item.status !== 'Completed') {
+                        const isPaused = appState.currentSession?.isPaused && appState.currentSession.topicId === item.id;
+                        buttonHtml = `<button data-id="${item.id}" class="start-session-btn text-sm font-semibold py-2 px-4 rounded-lg ${isPaused ? 'bg-yellow-500 hover:bg-yellow-400 text-black' : 'bg-white hover:bg-gray-200 text-black'}">${isPaused ? 'Resume' : 'Study'}</button>`;
+                    }
+
+                    // FIX: Check if topic is paused and add session time to display
+                    let currentProductiveTime = item.studyTime.productive;
+                    const isPaused = appState.currentSession?.isPaused && appState.currentSession.topicId === item.id;
+                    if (isPaused) {
+                        currentProductiveTime += appState.currentSession.productiveTime;
+                    }
+
+                    return `
+                        <div class="flex items-center justify-between p-3 rounded-md hover:bg-gray-800/40">
+                            <div>
+                                <h4 class="font-medium text-slate-200">${item.topic}</h4>
+                                <!-- Use the new currentProductiveTime variable -->
+                                <p class="text-sm text-slate-400">Progress: ${formatSecondsCompactly(currentProductiveTime)} / ${item.duration} min</p>
+                            </div>
+                            <div class="flex items-center gap-3 flex-shrink-0 ml-4">
+                               <span class="text-xs font-semibold px-2.5 py-1 rounded-full ${statusColor}">${item.status}</span>
+                               ${buttonHtml}
+                               <div class="topic-actions">
+                                    <button class="topic-actions-toggle p-2 rounded-full hover:bg-gray-700">
+                                        <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-slate-400"><circle cx="12" cy="12" r="1"></circle><circle cx="19" cy="12" r="1"></circle><circle cx="5" cy="12" r="1"></circle></svg>
+                                    </button>
+                                    <div class="topic-actions-menu">
+                                        ${item.status !== 'Completed' ? `<button class="mark-complete-btn" data-id="${item.id}"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-green-400"><polyline points="20 6 9 17 4 12"></polyline></svg>Mark Completed</button>` : ''}
+                                        ${(item.status === 'Completed' || item.studyTime.productive > 0) ? `<button class="redo-topic-btn" data-id="${item.id}"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-yellow-400"><polyline points="23 4 23 10 17 10"></polyline><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg>Redo Topic</button>` : ''}
+                                        <button class="remove-topic-btn remove-btn" data-id="${item.id}"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path><line x1="10" y1="11" x2="10" y2="17"></line><line x1="14" y1="11" x2="14" y2="17"></line></svg>Remove</button>
+                                    </div>
+                               </div>
+                            </div>
+                        </div>`;
+                }).join('');
+            }
+
+            function renderSubjectManagementList() {
+                subjectManagementList.innerHTML = '';
+                if(!appState || !appState.studyPlan || appState.studyPlan.length === 0) {
+                     subjectManagementList.innerHTML = `<div class="text-center py-10 bg-gray-800/50 rounded-lg border border-dashed border-gray-600"><p class="text-slate-500">No subjects added yet. Use the form above to start.</p></div>`;
+                } else {
+                    appState.studyPlan.forEach(subject => {
+                        const subjectEl = document.createElement('div');
+                        subjectEl.className = 'p-4 rounded-lg border border-gray-700 bg-gray-800/50';
+                        subjectEl.innerHTML = `
+                            <div class="flex items-center justify-between">
+                                <h3 class="font-semibold text-slate-100 text-lg">${subject.name}</h3>
+                                <div class="flex items-center gap-2">
+                                    <button data-id="${subject.id}" data-name="${subject.name}" class="add-topic-to-subject-btn bg-white text-black text-sm font-semibold py-2 px-4 rounded-lg hover:bg-gray-200">Add Topic</button>
+                                    <button data-id="${subject.id}" class="remove-subject-btn p-2 rounded-lg hover:bg-red-900/50 text-red-400"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg></button>
+                                </div>
+                            </div>
+                            <div class="mt-4 pt-4 border-t border-gray-700/50 space-y-2">
+                               ${subject.topics.map(topic => `
+                                    <div class="flex items-center justify-between text-sm p-2 rounded bg-gray-700/40">
+                                        <span>${topic.topic} (${topic.duration} min)</span>
+                                        <button class="remove-topic-from-manage-btn p-1 rounded-full hover:bg-red-900/50 text-red-400" data-id="${topic.id}">
+                                           <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+                                        </button>
+                                    </div>
+                               `).join('') || `<p class="text-xs text-slate-500 pl-2">No topics yet.</p>`}
+                            </div>
+                        `;
+                        subjectManagementList.appendChild(subjectEl);
+                    });
+                }
+                saveUserData(); // Save changes
+            }
+
+            function updateOverallProgress() {
+                if (!appState || !appState.studyPlan) return;
+                let totalTopics = 0;
+                let completedTopics = 0;
+                appState.studyPlan.forEach(subject => {
+                    totalTopics += subject.topics.length;
+                    completedTopics += subject.topics.filter(t => t.status === 'Completed').length;
+                });
+                const progress = totalTopics > 0 ? (completedTopics / totalTopics) * 100 : 0;
+                progressBar.style.width = `${progress}%`;
+                progressText.textContent = `${Math.round(progress)}%`;
+            }
+
+            function renderReport() {
+                reportContent.innerHTML = '';
+                Object.values(reportCharts).forEach(chart => chart.destroy());
+                reportCharts = {};
+
+                if (!appState || !appState.studyPlan || appState.studyPlan.length === 0) {
+                     reportContent.innerHTML = `<p class="text-slate-400 text-center py-4">No data to report yet. Start studying!</p>`;
+                     return;
+                }
+
+                appState.studyPlan.forEach(subject => {
+                    const subjectReportEl = document.createElement('div');
+                    subjectReportEl.className = 'bg-gray-800/50 p-6 rounded-lg border border-gray-700';
+
+                    let totalProductive = 0, totalDistracted = 0, totalSessionTime = 0;
+                    subject.topics.forEach(t => {
+                        totalProductive += t.studyTime.productive;
+                        totalDistracted += t.studyTime.distracted;
+                        totalSessionTime += t.studyTime.total;
+                    });
+                    const completedTopics = subject.topics.filter(t => t.status === 'Completed').length;
+                    const progress = subject.topics.length > 0 ? Math.round((completedTopics / subject.topics.length) * 100) : 0;
+
+                    subjectReportEl.innerHTML = `
+                        <h3 class="text-2xl font-bold mb-4 text-white">${subject.name}</h3>
+                        <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+                            <div class="md:col-span-1 h-40 md:h-auto"><canvas id="report-chart-${subject.id}"></canvas></div>
+                            <div class="md:col-span-2 grid grid-cols-2 gap-4">
+                               <div class="bg-gray-800 p-4 rounded-lg"><p class="text-sm text-slate-400">Completion</p><p class="text-3xl font-bold text-white">${progress}%</p></div>
+                               <div class="bg-gray-800 p-4 rounded-lg"><p class="text-sm text-slate-400">Total Study Time</p><p class="text-2xl font-bold text-white">${formatTime(totalSessionTime, true)}</p></div>
+                               <div class="bg-green-900/40 p-4 rounded-lg border border-green-700/50"><p class="text-sm text-green-300">Productive Time</p><p class="text-2xl font-bold text-green-200">${formatTime(totalProductive)}</p></div>
+                               <div class="bg-red-900/40 p-4 rounded-lg border border-red-700/50"><p class="text-sm text-red-300">Distracted Time</p><p class="text-2xl font-bold text-red-200">${formatTime(totalDistracted)}</p></div>
+                            </div>
+                        </div>
+                    `;
+                    reportContent.appendChild(subjectReportEl);
+
+                    const ctx = document.getElementById(`report-chart-${subject.id}`).getContext('2d');
+                    reportCharts[subject.id] = new Chart(ctx, {
+                        type: 'doughnut',
+                        data: {
+                            labels: ['Productive', 'Distracted'],
+                            datasets: [{
+                                data: [totalProductive || 1, totalDistracted],
+                                backgroundColor: ['#22c55e', '#ef4444'], // Green, Red
+                                borderColor: '#374151', 
+                                borderWidth: 4
+                            }]
+                        },
+                        options: { responsive: true, maintainAspectRatio: false, cutout: '70%', plugins: { legend: { display: false } } }
+                    });
+                });
+            }
+
+            // --- STUDY SESSION & FOCUS TRACKING ---
+            let sessionInterval, focusInterval, wasDistractedLastTick = false;
+
+            async function handleStartSession(topicId) {
+                if (audioCtx && audioCtx.state === 'suspended') {
+                    audioCtx.resume().catch(e => console.error("AudioContext resume failed:", e));
+                }
+                
+                if ('Notification' in window && Notification.permission === 'default') {
+                    await Notification.requestPermission();
+                }
+
+                const result = findTopic(topicId);
+                if (!result) return;
+                const { subject, topic } = result;
+                
+                const isResuming = appState.currentSession?.topicId === topicId && appState.currentSession.isPaused;
+
+                if (!isResuming) {
+                    // This is a NEW session, so all session timers start at 0.
+                    appState.currentSession = { topicId, totalTime: 0, productiveTime: 0, distractedTime: 0, isPaused: false };
+                }
+                
+                topic.status = 'In Progress';
+                renderStudyPlan();
+                
+                appState.currentSession.isPaused = false;
+                pauseResumeBtn.textContent = 'Pause';
+                backToPlanPausedBtn.classList.add('hidden');
+                sessionTopicTitle.textContent = `${topic.topic} (${subject.name})`;
+                navigateTo('study-session-page');
+                
+                await setupWebcam();
+                startTimers();
+            }
+
+            async function setupWebcam() {
+                try {
+                    webcamLoadingContainer.style.display = 'flex';
+                    webcamLoading.textContent = "Loading AI models...";
+                    await faceapi.nets.tinyFaceDetector.loadFromUri('https://cdn.jsdelivr.net/gh/justadudewhohacks/face-api.js@0.22.2/weights');
+                    webcamLoading.textContent = "Requesting camera access...";
+                    appState.webcamStream = await navigator.mediaDevices.getUserMedia({ video: true });
+                    video.srcObject = appState.webcamStream;
+                    video.onloadedmetadata = () => {
+                        webcamLoadingContainer.style.display = 'none';
+                        video.play();
+                    };
+                } catch (err) {
+                    console.error("Webcam Error:", err);
+                    webcamLoading.textContent = "Could not access camera.";
+                }
+            }
+            
+            function startTimers() {
+                if (appState.currentSession.isPaused) return;
+                const result = findTopic(appState.currentSession.topicId);
+                if (!result) return stopSession('error');
+                const { topic } = result;
+                
+                const remainingTime = (topic.duration * 60) - topic.studyTime.productive;
+                let sessionProductiveTime = 0; // This session's productive time
+
+                sessionInterval = setInterval(() => {
+                    if (!appState.currentSession || appState.currentSession.isPaused) return;
+                    appState.currentSession.totalTime++;
+                    sessionTimer.textContent = formatTime(appState.currentSession.totalTime, true);
+
+                    if (sessionProductiveTime >= remainingTime) {
+                        stopSession('times_up');
+                    }
+                }, 1000);
+
+                focusInterval = setInterval(async () => {
+                    if (!appState.currentSession || appState.currentSession.isPaused || video.paused || video.ended || !video.srcObject) return;
+                     try {
+                        const detections = await faceapi.detectAllFaces(video, new faceapi.TinyFaceDetectorOptions());
+                        const isFocused = detections.length > 0;
+                        
+                        focusIndicator.className = `focus-indicator w-4 h-4 rounded-full ${isFocused ? 'bg-green-500' : 'bg-red-500'}`;
+                        focusStatusText.textContent = isFocused ? 'Focused' : 'Distracted';
+                        distractionOverlay.style.opacity = isFocused ? '0' : '0.25';
+                        
+                        if (isFocused) {
+                            appState.currentSession.productiveTime++;
+                            sessionProductiveTime++;
+                            wasDistractedLastTick = false;
+                        } else {
+                            appState.currentSession.distractedTime++;
+                            if (!wasDistractedLastTick) playDistractionSound();
+                            wasDistractedLastTick = true;
+                        }
+                    } catch(err) {
+                        console.error("Error in focus detection loop:", err);
+                    }
+                }, 1000);
+                
+                document.addEventListener('visibilitychange', handleVisibilityChange);
+            }
+
+            function stopWebcam() {
+                if(appState.webcamStream) {
+                    appState.webcamStream.getTracks().forEach(t => t.stop());
+                    appState.webcamStream = null;
+                }
+                video.srcObject = null;
+                webcamLoadingContainer.style.display = 'flex';
+                webcamLoading.textContent = "Camera stopped.";
+            }
+
+            function stopSession(reason = 'manual') {
+                clearInterval(sessionInterval); sessionInterval = null;
+                clearInterval(focusInterval); focusInterval = null;
+
+                document.removeEventListener('visibilitychange', handleVisibilityChange);
+                if (beepInterval) {
+                    clearInterval(beepInterval);
+                    beepInterval = null;
+                }
+                document.title = originalTitle;
+                distractionOverlay.style.opacity = '0';
+
+                stopWebcam();
+
+                if (!appState.currentSession) return;
+                
+                const sessionDataForSummary = { ...appState.currentSession, stopReason: reason };
+                const topicId = sessionDataForSummary.topicId;
+                appState.currentSession = null;
+
+                const result = findTopic(topicId);
+                if (result && result.topic) {
+                    const { topic } = result;
+                    topic.studyTime.productive += sessionDataForSummary.productiveTime;
+                    topic.studyTime.distracted += sessionDataForSummary.distractedTime;
+                    topic.studyTime.total += (sessionDataForSummary.productiveTime + sessionDataForSummary.distractedTime);
+                    
+                    if (topic.studyTime.productive >= topic.duration * 60) {
+                        topic.status = 'Completed';
+                    } else if (topic.studyTime.productive > 0) {
+                        topic.status = 'In Progress';
+                    } else {
+                        topic.status = 'Not Started';
+                    }
+                    saveUserData(); // Save updates
+                }
+
+                renderSummary(sessionDataForSummary);
+                navigateTo('summary-page');
+            }
+
+            function renderSummary(session) { 
+                if (!session) return;
+                document.getElementById('summary-title').textContent = session.stopReason === 'times_up' ? "Time's Up!" : "Session Complete!";
+                const totalSessionTime = session.productiveTime + session.distractedTime;
+                const score = totalSessionTime > 0 ? Math.round((session.productiveTime / totalSessionTime) * 100) : 0;
+                document.getElementById('summary-score').textContent = `${score}%`;
+                document.getElementById('summary-total-time').textContent = formatTime(totalSessionTime);
+                document.getElementById('summary-productive-time').textContent = formatTime(session.productiveTime);
+                document.getElementById('summary-distracted-time').textContent = formatTime(session.distractedTime);
+
+                const ctx = document.getElementById('summary-chart').getContext('2d');
+                if (summaryChart) summaryChart.destroy();
+                summaryChart = new Chart(ctx, {
+                    type: 'doughnut',
+                    data: {
+                        labels: ['Productive', 'Distracted'],
+                        datasets: [{
+                            data: [session.productiveTime || 0, session.distractedTime || 0],
+                            backgroundColor: ['#22c55e', '#ef4444'], 
+                            borderColor: '#111827', 
+                            borderWidth: 4
+                        }]
+                    },
+                    options: { 
+                        responsive: true, 
+                        maintainAspectRatio: false, 
+                        cutout: '70%', 
+                        plugins: { 
+                            legend: { display: false }, 
+                            tooltip: { callbacks: { label: c => `${c.label}: ${formatTime(c.parsed)}` } } 
+                        } 
+                    }
+                });
+            }
+
+            // --- UTILITY FUNCTIONS ---
+            function formatTime(seconds, forceHours = false) {
+                if (typeof seconds !== 'number' || isNaN(seconds)) return '00:00';
+                seconds = Math.max(0, seconds);
+                const h = Math.floor(seconds / 3600);
+                const m = Math.floor((seconds % 3600) / 60);
+                const s = Math.floor(seconds % 60);
+                
+                const hStr = h.toString().padStart(2, '0');
+                const mStr = m.toString().padStart(2, '0');
+                const sStr = s.toString().padStart(2, '0');
+
+                return (forceHours || h > 0) ? `${hStr}:${mStr}:${sStr}` : `${mStr}:${sStr}`;
+            }
+
+            function formatSecondsCompactly(s) {
+                if (typeof s !== 'number' || isNaN(s) || s <= 0) return '0s';
+                s = Math.max(0, s);
+                const hours = Math.floor(s / 3600);
+                const minutes = Math.floor((s % 3600) / 60);
+                const seconds = Math.floor(s % 60);
+                let parts = [];
+                if (hours > 0) parts.push(`${hours}h`);
+                if (minutes > 0) parts.push(`${minutes}m`);
+                if (seconds > 0 || parts.length === 0) parts.push(`${seconds}s`);
+                return parts.join(' ');
+            }
+            
+            function playDistractionSound() {
+                if (!audioCtx || audioCtx.state === 'suspended') return;
+                try {
+                    const o = audioCtx.createOscillator();
+                    o.type = 'sine'; o.frequency.setValueAtTime(440, audioCtx.currentTime);
+                    o.connect(audioCtx.destination); o.start(); o.stop(audioCtx.currentTime + 0.1);
+                } catch(e) {
+                    console.error("Error playing sound:", e);
+                }
+            }
+
+             function handleVisibilityChange() {
+                if (!appState.currentSession || appState.currentSession.isPaused) return;
+
+                if (document.hidden) {
+                    document.title = '⚠️ Return to your session!';
+                    if (!beepInterval) {
+                        beepInterval = setInterval(playDistractionSound, 1500);
+                    }
+                } else {
+                    document.title = originalTitle;
+                    if (beepInterval) {
+                        clearInterval(beepInterval);
+                        beepInterval = null;
+                    }
+                    welcomeBackMotivation.style.opacity = '1';
+                    welcomeBackMotivation.style.pointerEvents = 'auto';
+                    setTimeout(() => {
+                        welcomeBackMotivation.style.opacity = '0';
+                        welcomeBackMotivation.style.pointerEvents = 'none';
+                    }, 4000);
+                }
+            }
+
+            function parseSyllabusAndGeneratePlan(syllabusText, totalStudyMinutes) {
+                const lines = syllabusText.split('\n').map(l => l.trim()).filter(l => l.length > 0);
+                const newPlan = [];
+                let currentSubject = null;
+                const headingRegex = /^(unit|module|chapter|section)[\s:-]+\d+/i;
+
+                lines.forEach(line => {
+                    if (headingRegex.test(line) || (line.length > 3 && line === line.toUpperCase() && !line.match(/[.!?]$/))) {
+                        if (!currentSubject || currentSubject.topics.length > 0) {
+                            currentSubject = { name: line, topics: [] };
+                            newPlan.push(currentSubject);
+                        } else {
+                            currentSubject.name = line;
+                        }
+                    } else if (line) {
+                        if (!currentSubject) {
+                            currentSubject = { name: 'General Topics', topics: [] };
+                            newPlan.push(currentSubject);
+                        }
+                        currentSubject.topics.push({
+                            topic: line,
+                            duration: 0, 
+                            status: 'Not Started',
+                            studyTime: { productive: 0, distracted: 0, total: 0 }
+                        });
+                    }
+                });
+
+                const validPlan = newPlan.filter(subject => subject.topics.length > 0);
+                const totalTopics = validPlan.reduce((acc, subject) => acc + subject.topics.length, 0);
+                const minutesPerTopic = totalTopics > 0 ? Math.max(1, Math.floor(totalStudyMinutes / totalTopics)) : totalStudyMinutes;
+
+                // Use existing appState counters to generate final IDs
+                const finalPlan = [];
+                validPlan.forEach(subjectData => {
+                    const finalSubject = { id: appState.nextSubjectId++, name: subjectData.name, topics: [] };
+                    subjectData.topics.forEach(topicData => {
+                        finalSubject.topics.push({
+                            ...topicData,
+                            id: appState.nextTopicId++,
+                            duration: minutesPerTopic
+                        });
+                    });
+                     finalPlan.push(finalSubject);
+                });
+                return finalPlan;
+            }
+
+            // --- Global Motivation Ticker ---
+            function showNextQuote() {
+                motivationQuote.textContent = motivationalQuotes[currentQuoteIndex];
+                motivationContainer.classList.add('visible');
+                
+                currentQuoteIndex = (currentQuoteIndex + 1) % motivationalQuotes.length;
+
+                setTimeout(() => {
+                    motivationContainer.classList.remove('visible');
+                }, 4000); // Quote visible for 4 seconds (was 6000)
+            }
+
+            function startMotivationTicker() {
+                if (motivationalQuoteInterval) clearInterval(motivationalQuoteInterval);
+                showNextQuote(); // Show one immediately
+                motivationalQuoteInterval = setInterval(showNextQuote, 8000); // Cycle every 8 seconds (was 12000)
+            }
+
+            function stopMotivationTicker() {
+                if (motivationalQuoteInterval) clearInterval(motivationalQuoteInterval);
+                motivationalQuoteInterval = null;
+                motivationContainer.classList.remove('visible');
+            }
+
+            // --- Starry Background ---
+            function createStars() {
+                const starCount = 100;
+                for (let i = 0; i < starCount; i++) {
+                    const star = document.createElement('div');
+                    star.className = 'star';
+                    const size = Math.random() * 2 + 1; // 1px to 3px
+                    star.style.width = `${size}px`;
+                    star.style.height = `${size}px`;
+                    star.style.top = `${Math.random() * 100}%`;
+                    star.style.left = `${Math.random() * 100}%`;
+                    star.style.animationDelay = `${Math.random() * 5}s`;
+                    star.style.animationDuration = `${Math.random() * 3 + 3}s`; // 3 to 6 seconds
+                    starryBackground.appendChild(star);
+                }
+            }
+
+            // --- EVENT HANDLERS ---
+            loginForm.addEventListener('submit', handleLogin);
+            registerForm.addEventListener('submit', handleRegister);
+            showRegisterBtn.addEventListener('click', () => {
+                loginForm.classList.add('hidden');
+                registerForm.classList.remove('hidden');
+                authErrorMsg.classList.add('hidden');
+            });
+            showLoginBtn.addEventListener('click', () => {
+                registerForm.classList.add('hidden');
+                loginForm.classList.remove('hidden');
+                registerErrorMsg.classList.add('hidden');
+            });
+
+            logoutBtn.addEventListener('click', handleLogout);
+            addNewPlanBtn.addEventListener('click', () => { renderSubjectManagementList(); navigateTo('new-plan-page'); });
+            aiPlannerBtn.addEventListener('click', () => navigateTo('ai-planner-page'));
+            aiPlannerBackBtn.addEventListener('click', () => navigateTo('plan-view-page'));
+            
+            clearPlanBtn.addEventListener('click', () => {
+                showConfirmation('Clear Entire Plan?', 'This will permanently delete all subjects and topics for your account.', () => {
+                    appState.studyPlan = [];
+                    appState.nextSubjectId = 0;
+                    appState.nextTopicId = 0;
+                    renderStudyPlan();
+                    renderSubjectManagementList();
+                    closeConfirmation();
+                });
+            });
+            
+            reportBtn.addEventListener('click', () => { renderReport(); navigateTo('report-page'); });
+            reportBackToPlanBtn.addEventListener('click', () => navigateTo('plan-view-page'));
+
+            aiPlannerForm.addEventListener('submit', e => {
+                e.preventDefault();
+                const syllabusText = syllabusInput.value;
+                const totalHours = parseFloat(totalHoursInput.value);
+
+                if (!syllabusText.trim() || isNaN(totalHours) || totalHours <= 0) {
+                    aiPlannerForm.classList.add('shake');
+                    setTimeout(() => aiPlannerForm.classList.remove('shake'), 820);
+                    return;
+                }
+
+                const totalMinutes = totalHours * 60;
+                aiLoadingOverlay.style.display = 'flex';
+
+                setTimeout(() => {
+                    // Use the existing counters, don't reset them
+                    const newPlanStructure = parseSyllabusAndGeneratePlan(syllabusText, totalMinutes);
+                    appState.studyPlan = newPlanStructure; // Overwrite existing plan
+                    
+                    aiLoadingOverlay.style.display = 'none';
+                    renderStudyPlan();
+                    navigateTo('plan-view-page');
+                    aiPlannerForm.reset();
+                }, 1500);
+            });
+            
+            addSubjectForm.addEventListener('submit', e => {
+                e.preventDefault();
+                const subjectName = subjectNameInput.value.trim();
+                if (subjectName) {
+                    if (!appState.studyPlan) appState.studyPlan = [];
+                    appState.studyPlan.push({ id: appState.nextSubjectId++, name: subjectName, topics: [] });
+                    subjectNameInput.value = '';
+                    renderSubjectManagementList();
+                }
+            });
+            
+            subjectManagementList.addEventListener('click', e => {
+                 const addTopicBtn = e.target.closest('.add-topic-to-subject-btn');
+                 if(addTopicBtn) openTopicModal(parseInt(addTopicBtn.dataset.id), addTopicBtn.dataset.name);
+                 
+                 const removeSubjectBtn = e.target.closest('.remove-subject-btn');
+                 if(removeSubjectBtn && appState.studyPlan) {
+                     appState.studyPlan = appState.studyPlan.filter(s => s.id !== parseInt(removeSubjectBtn.dataset.id));
+                     renderSubjectManagementList();
+                 }
+                 
+                 const removeTopicBtn = e.target.closest('.remove-topic-from-manage-btn');
+                 if(removeTopicBtn && appState.studyPlan) {
+                     const topicId = parseInt(removeTopicBtn.dataset.id);
+                     appState.studyPlan.forEach(s => { s.topics = s.topics.filter(t => t.id !== topicId) });
+                     renderSubjectManagementList();
+                 }
+            });
+            
+            addTopicForm.addEventListener('submit', e => {
+                e.preventDefault();
+                const subjectId = parseInt(modalSubjectIdInput.value);
+                const topicName = modalTopicNameInput.value.trim();
+                const duration = parseInt(modalTopicDurationInput.value);
+                if (topicName && duration > 0 && appState.studyPlan) {
+                    const subject = appState.studyPlan.find(s => s.id === subjectId);
+                    if (subject) {
+                        subject.topics.push({
+                            id: appState.nextTopicId++,
+                            topic: topicName,
+                            duration,
+                            status: 'Not Started',
+                            studyTime: { productive: 0, distracted: 0, total: 0 }
+                        });
+                        renderSubjectManagementList();
+                        closeTopicModal();
+                    }
+                }
+            });
+            
+            modalCancelBtn.addEventListener('click', closeTopicModal);
+            confirmCancelBtn.addEventListener('click', closeConfirmation);
+            confirmActionBtn.addEventListener('click', () => {
+                if (typeof confirmCallback === 'function') {
+                    confirmCallback();
+                    confirmCallback = null;
+                }
+                closeConfirmation(); // Always close
+            });
+            finishPlanningBtn.addEventListener('click', () => { renderStudyPlan(); navigateTo('plan-view-page'); });
+
+            // Instructions Modal Listeners
+            instructionsIcon.addEventListener('click', () => toggleInstructionsModal(true));
+            closeInstructionsBtn.addEventListener('click', () => toggleInstructionsModal(false));
+            instructionsModal.addEventListener('click', (e) => {
+                if (e.target === instructionsModal) toggleInstructionsModal(false); // Close on backdrop click
+            });
+
+            planList.addEventListener('click', e => {
+                const manageBtn = e.target.closest('#empty-plan-manage-btn');
+                if(manageBtn) addNewPlanBtn.click();
+
+                const startBtn = e.target.closest('.start-session-btn');
+                if (startBtn) handleStartSession(parseInt(startBtn.dataset.id));
+
+                const toggleBtn = e.target.closest('.topic-actions-toggle');
+                if (toggleBtn) {
+                    document.querySelectorAll('.topic-actions.open').forEach(m => { if(m !== toggleBtn.parentElement) m.classList.remove('open') });
+                    toggleBtn.parentElement.classList.toggle('open');
+                }
+
+                const completeBtn = e.target.closest('.mark-complete-btn');
+                if (completeBtn) {
+                    const result = findTopic(parseInt(completeBtn.dataset.id));
+                    if (result && result.topic) { 
+                        result.topic.status = 'Completed'; 
+                        renderStudyPlan(); 
+                    }
+                    e.target.closest('.topic-actions').classList.remove('open');
+                }
+
+                const redoBtn = e.target.closest('.redo-topic-btn');
+                if (redoBtn) {
+                    const topicId = parseInt(redoBtn.dataset.id);
+                    const result = findTopic(topicId);
+                    if (result && result.topic) {
+                        const { topic } = result;
+                        topic.studyTime = { productive: 0, distracted: 0, total: 0 };
+                        topic.status = 'Not Started';
+                        renderStudyPlan();
+                    }
+                    e.target.closest('.topic-actions').classList.remove('open');
+                }
+
+                const removeBtn = e.target.closest('.remove-topic-btn');
+                if (removeBtn && appState.studyPlan) {
+                    const topicId = parseInt(removeBtn.dataset.id);
+                    appState.studyPlan.forEach(s => { s.topics = s.topics.filter(t => t.id !== topicId) });
+                    renderStudyPlan();
+                }
+            });
+            
+            pauseResumeBtn.addEventListener('click', () => {
+                if (!appState.currentSession) return;
+                appState.currentSession.isPaused = !appState.currentSession.isPaused;
+                if (appState.currentSession.isPaused) {
+                    clearInterval(sessionInterval); clearInterval(focusInterval);
+                    pauseResumeBtn.textContent = 'Resume'; 
+                    focusStatusText.textContent = 'Paused';
+                    backToPlanPausedBtn.classList.remove('hidden');
+                    if (beepInterval) { clearInterval(beepInterval); beepInterval = null; }
+                } else {
+                    if (audioCtx && audioCtx.state === 'suspended') {
+                        audioCtx.resume().catch(e => console.error("AudioContext resume failed:", e));
+                    }
+                    startTimers();
+                    pauseResumeBtn.textContent = 'Pause'; 
+                    focusStatusText.textContent = 'Initializing...';
+                    backToPlanPausedBtn.classList.add('hidden');
+                }
+            });
+
+            endSessionBtn.addEventListener('click', () => stopSession('manual'));
+            backToPlanBtn.addEventListener('click', () => { renderStudyPlan(); navigateTo('plan-view-page'); });
+            backToPlanPausedBtn.addEventListener('click', () => {
+                if (appState.currentSession?.isPaused) { 
+                    stopWebcam(); 
+                    renderStudyPlan(); 
+                    navigateTo('plan-view-page'); 
+                    // appState.currentSession = null; // <-- This line was removed to preserve the paused session
+                }
+            });
+            
+            document.body.addEventListener('click', e => {
+                if (!e.target.closest('.topic-actions')) {
+                    document.querySelectorAll('.topic-actions.open').forEach(m => m.classList.remove('open'));
+                }
+            }, true);
+
+            // --- INITIALIZATION ---
+            function initializeApp() {
+                createStars();
+                // instructionsIcon.classList.add('hidden'); // Show by default
+                startMotivationTicker(); // Start motivation globally
+                navigateTo('auth-page'); // Always start at auth page
+            }
+            initializeApp();
+        });
+    </script>
+</body>
+</html>
+
+
+
